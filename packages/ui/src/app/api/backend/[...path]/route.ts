@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { auth } from "@/auth";
-import { devBypassEmail, isDevAuthBypass, isLoopbackHost } from "@/lib/devAuth";
+import { devBypassEmail, isBypassableHost, isDevAuthBypass } from "@/lib/devAuth";
 
 // Streaming-aware proxy to the FastAPI backend. Replaces the `rewrites()` rule
 // in next.config.ts, which buffers SSE responses in dev so the chat stream
@@ -19,10 +19,10 @@ const BACKEND_SHARED_SECRET = process.env.BACKEND_SHARED_SECRET ?? "";
 async function proxy(req: NextRequest, params: { path: string[] }): Promise<Response> {
   // DEV-ONLY: when the bypass is active, skip session resolution entirely so
   // the proxy works with no OAuth client configured. Requires AUTH_DEV_BYPASS=true
-  // AND a non-production build (see @/lib/devAuth) AND a loopback Host — a
-  // request arriving over the LAN falls through to the normal auth gate below
-  // rather than being served unauthenticated.
-  const bypass = isDevAuthBypass() && isLoopbackHost(req.headers.get("host"));
+  // AND a non-production build (see @/lib/devAuth) AND a Host that is either
+  // loopback or explicitly allow-listed — any other Host falls through to the
+  // normal auth gate below rather than being served unauthenticated.
+  const bypass = isDevAuthBypass() && isBypassableHost(req.headers.get("host"));
 
   // Belt-and-suspenders: middleware should have already rejected unauthenticated
   // traffic, but check here too so a stray client can't reach the backend.

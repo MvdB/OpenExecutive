@@ -59,6 +59,7 @@ export function isDevAuthBypass(): boolean {
 
   if (enabled && !warned) {
     warned = true;
+    const extraHosts = bypassAllowedHosts();
     console.warn(
       "\n" +
         "  ############################################################\n" +
@@ -67,6 +68,13 @@ export function isDevAuthBypass(): boolean {
         "  #  without a session. Local development only — never       #\n" +
         "  #  expose this process to an untrusted network.            #\n" +
         `  #  Caller identity stamped upstream: ${devBypassEmail()}\n` +
+        (extraHosts.length > 0
+          ? "  #                                                          #\n" +
+            "  #  !! NON-LOOPBACK ACCESS IS ALLOW-LISTED. The app is    !!#\n" +
+            "  #  !! reachable WITHOUT AUTHENTICATION from anything     !!#\n" +
+            "  #  !! that can route to the hosts below.                 !!#\n" +
+            `  #  allowed: ${extraHosts.join(", ")}\n`
+          : "") +
         "  ############################################################\n",
     );
   }
@@ -105,6 +113,43 @@ export function devBypassEmail(): string {
  * holding a real credential — though that matters only when the upstream is
  * actually secret-protected.
  */
+/**
+ * Extra Host values the bypass accepts beyond loopback, from
+ * AUTH_DEV_BYPASS_ALLOWED_HOSTS (comma-separated, e.g.
+ * "192.168.2.46:3000,box.lan:3000"). Empty by default.
+ *
+ * This exists for the headless-box case: developing on a machine with no
+ * browser and reaching the UI from a second machine on the same network,
+ * without an SSH tunnel. It is an explicit, per-host opt-in precisely because
+ * it gives up the containment that loopback provides — naming a host here
+ * makes the app reachable, WITHOUT AUTHENTICATION, from anything that can
+ * route to it. Only do this on a network you control.
+ *
+ * Matching is exact on the full `host:port` string (after lowercasing and
+ * trimming), not a prefix or suffix, so a value here cannot accidentally
+ * widen to a domain you did not name.
+ */
+function bypassAllowedHosts(): string[] {
+  return (process.env.AUTH_DEV_BYPASS_ALLOWED_HOSTS ?? "")
+    .split(",")
+    .map((h) => h.trim().toLowerCase())
+    .filter((h) => h.length > 0);
+}
+
+/**
+ * Whether the bypass may apply to a request with this Host.
+ *
+ * Loopback always qualifies. Anything else must be named explicitly in
+ * AUTH_DEV_BYPASS_ALLOWED_HOSTS. This is the function the gates should call —
+ * `isLoopbackHost` alone is the stricter default, kept separate so the
+ * loopback rule stays independently testable.
+ */
+export function isBypassableHost(host: string | null | undefined): boolean {
+  if (isLoopbackHost(host)) return true;
+  if (!host) return false;
+  return bypassAllowedHosts().includes(host.trim().toLowerCase());
+}
+
 export function isLoopbackHost(host: string | null | undefined): boolean {
   if (!host) return false;
 

@@ -2137,8 +2137,16 @@ auth:
         and stamps `x-caller-email` from AUTH_DEV_BYPASS_EMAIL
         (default dev@localhost) instead of from a session.
     Activation requires ALL THREE of: `AUTH_DEV_BYPASS=true`,
-    `NODE_ENV !== "production"`, and a loopback `Host` header. Default
-    (no vars set) is the normal auth flow, unchanged.
+    `NODE_ENV !== "production"`, and a `Host` that is either loopback or
+    named exactly in `AUTH_DEV_BYPASS_ALLOWED_HOSTS` (comma-separated
+    host:port, empty by default). Default (no vars set) is the normal
+    auth flow, unchanged.
+    The allow-list exists for the headless-box case — developing on a
+    machine with no browser, reached from a second machine on the same
+    network without a tunnel. Matching is exact on the full host:port
+    string, so an entry cannot widen to a domain that was not named.
+    Every host listed can reach the app with NO authentication, so the
+    startup banner escalates and prints the list whenever it is non-empty.
     On the standalone `next build` image (docker/Dockerfile.ui, and the
     Fly UI app) NODE_ENV is inlined as "production" at build time, so
     that image cannot enable the bypass with an env var at all. Note

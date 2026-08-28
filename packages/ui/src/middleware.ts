@@ -1,5 +1,5 @@
 import { auth } from "@/auth";
-import { isDevAuthBypass, isLoopbackHost } from "@/lib/devAuth";
+import { isBypassableHost, isDevAuthBypass } from "@/lib/devAuth";
 
 // Gate every page + non-auth API route. `auth` from NextAuth v5 wraps a
 // handler that injects req.auth; here we use it directly as middleware, which
@@ -31,9 +31,10 @@ const gatedMiddleware = auth((req) => {
 export default function middleware(
   ...args: Parameters<typeof gatedMiddleware>
 ): ReturnType<typeof gatedMiddleware> | undefined {
-  // Non-loopback requests fall through to the normal gate, so a bypassed dev
-  // server is not an open door for the rest of the network.
-  if (isDevAuthBypass() && isLoopbackHost(args[0]?.headers?.get("host"))) {
+  // Requests whose Host is neither loopback nor explicitly allow-listed fall
+  // through to the normal gate, so a bypassed dev server is not an open door
+  // for the whole network by default.
+  if (isDevAuthBypass() && isBypassableHost(args[0]?.headers?.get("host"))) {
     return undefined;
   }
   return gatedMiddleware(...args);
