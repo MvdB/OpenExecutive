@@ -14,6 +14,22 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: path.resolve(__dirname),
   // mermaid v11 is ESM-only; Next.js webpack needs to transpile it
   transpilePackages: ["mermaid"],
+  // Hosts permitted to load /_next/* dev resources. Next blocks cross-origin
+  // access to them by default, so running `next dev` on a headless box and
+  // opening it from another machine serves the HTML shell but refuses every JS
+  // chunk — the page renders and then sits at "Loading…" forever, with the
+  // reason only visible in the server log.
+  //
+  // Comma-separated hostnames, e.g. NEXT_ALLOWED_DEV_ORIGINS=192.168.2.46.
+  // Empty/unset keeps Next's default (loopback only), and this has no effect on
+  // a production build — it is dev-server behaviour only.
+  ...(process.env.NEXT_ALLOWED_DEV_ORIGINS
+    ? {
+        allowedDevOrigins: process.env.NEXT_ALLOWED_DEV_ORIGINS.split(",")
+          .map((h) => h.trim())
+          .filter((h) => h.length > 0),
+      }
+    : {}),
 };
 
 export default nextConfig;
