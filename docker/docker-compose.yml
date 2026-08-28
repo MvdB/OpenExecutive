@@ -19,7 +19,17 @@ services:
     volumes:
       - executive_data:/data
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      # Probe with python, not curl: the API image is python:3.11-slim, which
+      # ships neither curl nor wget, so the previous `curl -f` probe could only
+      # ever fail with "executable file not found" — the container reported
+      # unhealthy for its entire life even while /health returned 200.
+      # urlopen raises on any non-2xx or connection error, so a bare call is
+      # already the pass/fail signal.
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)
       interval: 30s
       timeout: 10s
       retries: 3
