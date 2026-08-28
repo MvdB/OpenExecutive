@@ -76,3 +76,6 @@ evals/results/
 ~/.claude/anvil/
 *.db
 packages/ui/tsconfig.tsbuildinfo
+
+# Local PoC compose overlay (untracked runtime config, may contain local endpoints)
+docker-compose.poc.yml

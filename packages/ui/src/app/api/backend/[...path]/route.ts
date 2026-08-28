@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { auth } from "@/auth";
+import { devBypassEmail, isDevAuthBypass, isLoopbackHost } from "@/lib/devAuth";
 
 // Streaming-aware proxy to the FastAPI backend. Replaces the `rewrites()` rule
 // in next.config.ts, which buffers SSE responses in dev so the chat stream
@@ -16,10 +17,17 @@ const BACKEND_BASE = process.env.BACKEND_BASE_URL ?? "http://localhost:8000";
 const BACKEND_SHARED_SECRET = process.env.BACKEND_SHARED_SECRET ?? "";
 
 async function proxy(req: NextRequest, params: { path: string[] }): Promise<Response> {
+  // DEV-ONLY: when the bypass is active, skip session resolution entirely so
+  // the proxy works with no OAuth client configured. Requires AUTH_DEV_BYPASS=true
+  // AND a non-production build (see @/lib/devAuth) AND a loopback Host — a
+  // request arriving over the LAN falls through to the normal auth gate below
+  // rather than being served unauthenticated.
+  const bypass = isDevAuthBypass() && isLoopbackHost(req.headers.get("host"));
+
   // Belt-and-suspenders: middleware should have already rejected unauthenticated
   // traffic, but check here too so a stray client can't reach the backend.
-  const session = await auth();
-  if (!session?.user) {
+  const session = bypass ? null : await auth();
+  if (!bypass && !session?.user) {
     return new Response(JSON.stringify({ error: "unauthorized" }), {
       status: 401,
       headers: { "content-type": "application/json" },
@@ -57,16 +65,26 @@ async function proxy(req: NextRequest, params: { path: string[] }): Promise<Resp
 
   // Stamp the proxy's own identity on every upstream request. The API enforces
   // this header; direct hits to the public Fly URL without it get 401.
-  if (BACKEND_SHARED_SECRET) {
+  //
+  // NEVER under the dev bypass. Without this guard an unauthenticated relay
+  // would hold a privileged credential: a developer with BACKEND_SHARED_SECRET
+  // exported in their shell (which CLAUDE.md's testing note says is common) and
+  // BACKEND_BASE_URL pointed at a deployed backend would expose that backend to
+  // anyone who can reach their dev server. The bypass is for a local, open
+  // backend — if the upstream needs a secret, you need real auth.
+  if (BACKEND_SHARED_SECRET && !bypass) {
     headers.set("x-api-key", BACKEND_SHARED_SECRET);
   }
 
   // Stamp the signed-in user's email so the backend can resolve them to
   // a Person row (used for Honcho per-person memory, future per-user
   // filtering on /audit, /today, etc.). Source: the verified NextAuth
-  // session — clients have no way to set this themselves (stripped
-  // above).
-  const callerEmail = session.user.email?.toLowerCase();
+  // session — or, under the dev bypass, a server-side env var. Never a
+  // client-supplied header: the whole `x-caller-*` family is stripped
+  // above, so identity cannot be spoofed on either path.
+  const callerEmail = bypass
+    ? devBypassEmail()
+    : session?.user?.email?.toLowerCase();
   if (callerEmail) {
     headers.set("x-caller-email", callerEmail);
   }
