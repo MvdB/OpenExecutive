@@ -54,6 +54,13 @@ class OpenAICompatibleProvider:
     client pools its own TCP connections and is async-safe.
     """
 
+    #: Whether the upstream understands OpenRouter's proprietary request
+    #: fields (``usage`` accounting, ``plugins`` web search). False here
+    #: because the generic case is a strict OpenAI-compatible server — LiteLLM,
+    #: vLLM, the OpenAI API — which rejects unknown top-level parameters and
+    #: fails the entire call. ``OpenRouterProvider`` overrides it to True.
+    openrouter_extensions: bool = False
+
     def __init__(
         self,
         *,
@@ -118,7 +125,9 @@ class OpenAICompatibleProvider:
         model = kwargs.pop("model", "")
         slug, spec = self._resolve(model)
         gated = apply_feature_gates(spec, kwargs)
-        body = to_openai_request(slug, gated)
+        body = to_openai_request(
+            slug, gated, openrouter_extensions=self.openrouter_extensions
+        )
 
         try:
             resp = await self._client.post(
@@ -143,7 +152,9 @@ class OpenAICompatibleProvider:
         model = kwargs.pop("model", "")
         slug, spec = self._resolve(model)
         gated = apply_feature_gates(spec, kwargs)
-        body = to_openai_request(slug, gated)
+        body = to_openai_request(
+            slug, gated, openrouter_extensions=self.openrouter_extensions
+        )
         body["stream"] = True
         return _OpenAICompatibleStream(
             client=self._client,

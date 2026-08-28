@@ -256,6 +256,7 @@ def test_request_drops_web_search_tool_but_injects_web_plugin() -> None:
                 {"type": "web_search_20250305", "name": "web_search"},
             ],
         },
+        openrouter_extensions=True,
     )
     # The Anthropic server tool has no OpenAI equivalent — it's still dropped
     # from ``tools`` so the body doesn't carry a phantom function entry...
@@ -276,6 +277,7 @@ def test_request_web_search_max_uses_maps_to_capped_max_results() -> None:
                 {"type": "web_search_20250305", "name": "web_search", "max_uses": 8},
             ],
         },
+        openrouter_extensions=True,
     )
     assert body["plugins"] == [{"id": "web", "max_results": 8}]
 
@@ -289,6 +291,7 @@ def test_request_web_search_max_uses_maps_to_capped_max_results() -> None:
                 {"type": "web_search_20250305", "name": "web_search", "max_uses": 50},
             ],
         },
+        openrouter_extensions=True,
     )
     assert capped["plugins"] == [{"id": "web", "max_results": 10}]
 
@@ -361,14 +364,51 @@ def test_request_lifts_assistant_tool_use_blocks_to_tool_calls() -> None:
 
 
 def test_request_enables_usage_accounting() -> None:
-    """Every request asks OpenRouter to report the charged cost so the
+    """An OpenRouter request asks it to report the charged cost so the
     per-call cache_event audit row can store it. This is a read-only flag and
     must not disturb messages / cache_control blocks."""
     body = to_openai_request(
         "anthropic/claude-opus-4.8",
         {"max_tokens": 64, "messages": [{"role": "user", "content": "hi"}]},
+        openrouter_extensions=True,
     )
     assert body["usage"] == {"include": True}
+
+
+def test_request_omits_openrouter_usage_flag_by_default() -> None:
+    """`usage` is NOT an OpenAI chat-completions parameter. A strict server
+    (LiteLLM, vLLM, the OpenAI API) rejects unknown top-level parameters with
+    "Unknown parameter: 'usage'" and fails the entire call, so the flag must
+    be absent unless the caller opts in for OpenRouter."""
+    body = to_openai_request(
+        "llama3.3",
+        {"max_tokens": 64, "messages": [{"role": "user", "content": "hi"}]},
+    )
+    assert "usage" not in body
+    # The rest of the body is unaffected by the gating.
+    assert body["model"] == "llama3.3"
+    assert body["max_tokens"] == 64
+    assert body["messages"] == [{"role": "user", "content": "hi"}]
+
+
+def test_request_omits_openrouter_plugins_by_default() -> None:
+    """`plugins` is likewise OpenRouter-proprietary. The web_search tool is
+    still stripped from `tools` on both paths — only the OpenRouter-specific
+    replacement is withheld."""
+    web_search_tool = {"type": "web_search_20250305", "name": "web_search"}
+    common = {
+        "max_tokens": 64,
+        "messages": [{"role": "user", "content": "hi"}],
+        "tools": [web_search_tool],
+    }
+
+    generic = to_openai_request("llama3.3", dict(common))
+    assert "plugins" not in generic
+
+    router = to_openai_request(
+        "anthropic/claude-opus-4.8", dict(common), openrouter_extensions=True
+    )
+    assert "plugins" in router
 
 
 def test_response_synthesizes_text_block() -> None:

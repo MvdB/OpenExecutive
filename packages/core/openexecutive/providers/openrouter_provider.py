@@ -24,6 +24,11 @@ _OpenRouterStream = _OpenAICompatibleStream
 class OpenRouterProvider(OpenAICompatibleProvider):
     """LLMProvider implementation backed by OpenRouter."""
 
+    #: OpenRouter understands its own `usage` accounting flag and `plugins`
+    #: web-search shim; the generic base class must not send either, since a
+    #: strict OpenAI-compatible server rejects unknown top-level parameters.
+    openrouter_extensions = True
+
     def __init__(
         self,
         *,

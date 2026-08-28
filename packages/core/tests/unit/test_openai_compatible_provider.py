@@ -105,3 +105,29 @@ def test_anthropic_only_fields_stripped_for_local_model() -> None:
     assert "output_config" not in body
     # system flattened into a plain string message — no cache_control survives.
     assert isinstance(body["messages"][0]["content"], str)
+
+
+def test_openrouter_only_fields_absent_for_local_backend() -> None:
+    """``usage`` and ``plugins`` are OpenRouter extensions, not OpenAI
+    parameters. A strict server rejects unknown top-level parameters and fails
+    the whole call — LiteLLM answers
+    ``OpenAIException - Unknown parameter: 'usage'`` — so the generic provider
+    must never send them."""
+    captured = _run_create(_local_provider())
+    body = captured["json"]
+    assert "usage" not in body
+    assert "plugins" not in body
+
+
+def test_openrouter_subclass_opts_into_its_own_extensions() -> None:
+    """The gating is a provider property, not a hardcoded omission: OpenRouter
+    still gets its cost-accounting flag so the cache_event audit row keeps
+    recording the charged USD."""
+    from openexecutive.providers.openrouter_provider import OpenRouterProvider
+
+    provider = OpenRouterProvider(
+        api_key="or-key",
+        slug_lookup={"claude-opus-4-7": "anthropic/claude-opus-4.7"},
+    )
+    captured = _run_create(provider, model="claude-opus-4-7")
+    assert captured["json"]["usage"] == {"include": True}

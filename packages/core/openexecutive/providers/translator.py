@@ -318,9 +318,22 @@ def _web_search_plugin(tools: Any) -> dict[str, Any] | None:
     return None
 
 
-def to_openai_request(model_slug: str, anthropic_kwargs: dict[str, Any]) -> dict[str, Any]:
+def to_openai_request(
+    model_slug: str,
+    anthropic_kwargs: dict[str, Any],
+    *,
+    openrouter_extensions: bool = False,
+) -> dict[str, Any]:
     """Translate an Anthropic ``messages.create`` kwargs dict to an OpenAI
-    ``/chat/completions`` body. ``model_slug`` is the OpenRouter model id."""
+    ``/chat/completions`` body. ``model_slug`` is the upstream model id.
+
+    ``openrouter_extensions`` enables request fields that only OpenRouter
+    understands (``usage`` accounting and the ``plugins`` web-search shim).
+    They are OFF by default because a strict OpenAI-compatible server — the
+    OpenAI API itself, LiteLLM, vLLM — rejects unknown top-level parameters
+    outright, e.g. ``Unknown parameter: 'usage'``, which fails the whole call.
+    ``OpenRouterProvider`` opts in; local backends must not.
+    """
     body: dict[str, Any] = {
         "model": model_slug,
         "messages": [],
@@ -349,9 +362,12 @@ def to_openai_request(model_slug: str, anthropic_kwargs: dict[str, Any]) -> dict
         # Anthropic's web_search server tool is dropped from ``tools`` above
         # (OpenRouter can't execute it); reproduce its intent via OpenRouter's
         # ``web`` plugin so search still runs for Claude-via-OpenRouter calls.
-        web_plugin = _web_search_plugin(tools)
-        if web_plugin is not None:
-            body["plugins"] = [web_plugin]
+        # OpenRouter-only: ``plugins`` is not an OpenAI field, so a strict
+        # server rejects it.
+        if openrouter_extensions:
+            web_plugin = _web_search_plugin(tools)
+            if web_plugin is not None:
+                body["plugins"] = [web_plugin]
 
     tool_choice = anthropic_kwargs.get("tool_choice")
     if tool_choice is not None:
@@ -363,7 +379,14 @@ def to_openai_request(model_slug: str, anthropic_kwargs: dict[str, Any]) -> dict
     # the cached system blocks, or the cache key, so prompt caching is
     # unaffected. The cost surfaces as `usage.cost` (USD) and is captured into
     # the per-call `cache_event` audit row downstream.
-    body["usage"] = {"include": True}
+    #
+    # OpenRouter-only. `usage` is not a parameter in the OpenAI chat-completions
+    # schema, so a strict server rejects the whole request with
+    # "Unknown parameter: 'usage'" — which is why this is opt-in rather than
+    # unconditional. Response parsing still reads `usage` when present, so
+    # backends that report it without being asked are unaffected.
+    if openrouter_extensions:
+        body["usage"] = {"include": True}
 
     return body
 
